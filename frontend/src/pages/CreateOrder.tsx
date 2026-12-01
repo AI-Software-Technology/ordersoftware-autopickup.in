@@ -4,8 +4,9 @@ import {
   CheckCircle2, ArrowRight, ArrowLeft, AlertCircle, Info, Search, X, Eye, FileText
 } from 'lucide-react';
 import { useAuth } from '../store/authStore.js';
-import { Company, Vendor, Product } from '../types.js';
+import { Company, Vendor, Product, Brand } from '../types.js';
 import { OrderSlipModal } from '../components/OrderSlipModal.js';
+import { SearchableBrandSelect } from '../components/SearchableBrandSelect.js';
 import { apiFetch } from '../lib/api.js';
 import { getToken } from '../lib/session.js';
 import { StateSelect } from '../components/StateSelect.js';
@@ -39,6 +40,7 @@ export const CreateOrder: React.FC<CreateOrderProps> = ({ onNavigate }) => {
   const [companies, setCompanies] = useState<Company[]>([]);
   const [vendors, setVendors] = useState<Vendor[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
+  const [brands, setBrands] = useState<Brand[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
 
   // Step 1: Billing Company
@@ -76,6 +78,7 @@ export const CreateOrder: React.FC<CreateOrderProps> = ({ onNavigate }) => {
   const [productSearchTerm, setProductSearchTerm] = useState<string>('');
   const [zoomImage, setZoomImage] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
+  const [brandOverrides, setBrandOverrides] = useState<Record<number, string>>({});
   // Step 4: Delivery Details (Payment collection is separate!)
   const [deliveryAddress, setDeliveryAddress] = useState<string>('');
   const [sameAsVendorAddress, setSameAsVendorAddress] = useState<boolean>(true);
@@ -103,10 +106,11 @@ export const CreateOrder: React.FC<CreateOrderProps> = ({ onNavigate }) => {
     const loadData = async () => {
       try {
         const token = getToken();
-        const [cRes, vRes, pRes] = await Promise.all([
+        const [cRes, vRes, pRes, bRes] = await Promise.all([
           apiFetch('/api/companies', { headers: { Authorization: `Bearer ${token}` } }),
           apiFetch('/api/vendors?status=active', { headers: { Authorization: `Bearer ${token}` } }),
           apiFetch('/api/products', { headers: { Authorization: `Bearer ${token}` } }),
+          apiFetch('/api/brands', { headers: { Authorization: `Bearer ${token}` } }),
         ]);
 
         if (cRes.ok) {
@@ -123,6 +127,10 @@ export const CreateOrder: React.FC<CreateOrderProps> = ({ onNavigate }) => {
         if (pRes.ok) {
           const pData = await pRes.json();
           setProducts(pData.products || []);
+        }
+        if (bRes.ok) {
+          const bData = await bRes.json();
+          setBrands(bData.brands || []);
         }
       } catch (err) {
         console.error('Failed to load order prerequisites:', err);
@@ -155,7 +163,7 @@ export const CreateOrder: React.FC<CreateOrderProps> = ({ onNavigate }) => {
       product_id: prod.id,
       product_name: prod.name,
       sku: prod.sku,
-      brand: prod.brand_name || '',
+      brand: brandOverrides[prod.id] ?? prod.brand_name ?? '',
       category: prod.category_name || '',
       unit: prod.unit,
       image_url: prod.image_url || PLACEHOLDER_IMG,
@@ -172,6 +180,7 @@ export const CreateOrder: React.FC<CreateOrderProps> = ({ onNavigate }) => {
     setShowProductModal(false);
     setProductSearchTerm('');
     setSelectedIds([]);
+    setBrandOverrides({});
   };
 
   const toggleSelect = (id: number) =>
@@ -179,12 +188,16 @@ export const CreateOrder: React.FC<CreateOrderProps> = ({ onNavigate }) => {
 
   const handleAddSelected = () => {
     if (selectedIds.length === 0) return;
+    const snapshotOverrides = { ...brandOverrides };
+    const toAdd = products
+      .filter(p => selectedIds.includes(p.id))
+      .map(prod => ({
+        ...buildRow(prod),
+        brand: snapshotOverrides[prod.id] ?? prod.brand_name ?? '',
+      }));
     setProductRows(prev => {
       const have = new Set(prev.map(r => r.product_id));
-      const toAdd = products
-        .filter(p => selectedIds.includes(p.id) && !have.has(p.id))
-        .map(buildRow);
-      return [...prev, ...toAdd];
+      return [...prev, ...toAdd.filter(r => !have.has(r.product_id))];
     });
     closeProductModal();
   };
@@ -202,29 +215,9 @@ export const CreateOrder: React.FC<CreateOrderProps> = ({ onNavigate }) => {
         return next;
       });
     } else {
-      // Add new row with custom rate pre-populated with standard rate as guidance, but fully editable!
-      const initialRate = prod.standard_rate || 0;
-      setProductRows(prev => [
-        ...prev,
-        {
-          product_id: prod.id,
-          product_name: prod.name,
-          sku: prod.sku,
-          brand: prod.brand_name || '',
-          category: prod.category_name || '',
-          unit: prod.unit,
-          image_url: prod.image_url || 'https://images.unsplash.com/photo-1619642751034-765dfdf7c58e?w=120&auto=format&fit=crop&q=80',
-          item_colour: prod.item_colour || '',
-          quantity: 0,
-          rate: initialRate,
-          line_amount: 0,
-          required_delivery_date: orderDeliveryDate || '',
-          notes: ''
-        }
-      ]);
+      setProductRows(prev => [...prev, buildRow(prod)]);
     }
-    setShowProductModal(false);
-    setProductSearchTerm('');
+    closeProductModal();
   };
 
   const removeProductRow = (index: number) => {
@@ -262,6 +255,14 @@ export const CreateOrder: React.FC<CreateOrderProps> = ({ onNavigate }) => {
     });
   };
 
+  const handleRowBrandChange = (index: number, brand: string) => {
+    setProductRows(prev => {
+      const next = [...prev];
+      next[index].brand = brand;
+      return next;
+    });
+  };
+
   // Calculations - CORE BUSINESS RULE:
   // The Estimated Total must always be based on the Selling Rate manually entered by the Sales Person:
   // Estimated Total = Sum of (Quantity * Manually Entered Selling Rate)
@@ -292,13 +293,22 @@ export const CreateOrder: React.FC<CreateOrderProps> = ({ onNavigate }) => {
   const amountReceived = 0;
   const pendingAmount = grandTotal;
 
+  const brandOptions = Array.from(
+    new Set(
+      [...brands.map(b => b.name), ...products.map(p => p.brand_name || '')]
+        .map(b => b.trim())
+        .filter(Boolean)
+    )
+  ).sort((a, b) => a.localeCompare(b));
+
   // Filtered products in selector modal
   const filteredProducts = products.filter(p => {
     if (!productSearchTerm) return true;
     const term = productSearchTerm.toLowerCase();
+    const effectiveBrand = brandOverrides[p.id] ?? p.brand_name ?? '';
     return (
       p.name?.toLowerCase().includes(term) ||
-      p.brand_name?.toLowerCase().includes(term) ||
+      effectiveBrand.toLowerCase().includes(term) ||
       p.category_name?.toLowerCase().includes(term) ||
       p.item_colour?.toLowerCase().includes(term) ||
       p.unit?.toLowerCase().includes(term)
@@ -400,6 +410,7 @@ export const CreateOrder: React.FC<CreateOrderProps> = ({ onNavigate }) => {
           product_id: r.product_id,
           quantity: r.quantity,
           rate: r.rate,
+          brand_name: r.brand || null,
           item_colour: r.item_colour || null,
           notes: null
         }))
@@ -792,7 +803,12 @@ export const CreateOrder: React.FC<CreateOrderProps> = ({ onNavigate }) => {
                             {row.product_name} 
                           </p>
                           <div className="flex flex-wrap items-center gap-1.5 mt-0.5 text-[10px]">
-                            <span className="text-slate-400">{row.brand}</span>
+                            <SearchableBrandSelect
+                              compact
+                              value={row.brand}
+                              options={brandOptions}
+                              onChange={(brand) => handleRowBrandChange(idx, brand)}
+                            />
                             <span className="px-1.5 py-0.2 bg-slate-200 text-slate-700 rounded font-semibold">{row.unit}</span>
                           </div>
                         </div>
@@ -905,8 +921,13 @@ export const CreateOrder: React.FC<CreateOrderProps> = ({ onNavigate }) => {
                         {/* Product Name */}
                         <td className="py-3 px-3">
                           <p className="font-bold text-slate-900">{row.product_name} </p>
-                          <div className="flex items-center gap-2 mt-0.5">
-                            <span className="text-[10px] text-slate-400">{row.brand}</span>
+                          <div className="flex items-center gap-2 mt-1">
+                            <SearchableBrandSelect
+                              compact
+                              value={row.brand}
+                              options={brandOptions}
+                              onChange={(brand) => handleRowBrandChange(idx, brand)}
+                            />
                             <input
                               type="text"
                               list="colour-options"
@@ -1454,8 +1475,15 @@ export const CreateOrder: React.FC<CreateOrderProps> = ({ onNavigate }) => {
                       />
                       <div className="overflow-hidden flex-1">
                         <p className="font-bold text-slate-900 text-xs truncate">{p.name}</p>
-                        <div className="flex items-center gap-1.5 text-[10px] text-slate-500 font-mono mt-0.5">
-                          <span>{p.brand_name}</span>
+                        <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-slate-500 mt-1">
+                          <span className="px-1.5 py-0.5 bg-slate-100 text-slate-700 rounded font-semibold">{p.unit}</span>
+                          <SearchableBrandSelect
+                            compact
+                            disabled={added}
+                            value={brandOverrides[p.id] ?? p.brand_name ?? ''}
+                            options={brandOptions}
+                            onChange={(brand) => setBrandOverrides(prev => ({ ...prev, [p.id]: brand }))}
+                          />
                         </div>
                       </div>
                       {added && (
@@ -1539,7 +1567,15 @@ export const CreateOrder: React.FC<CreateOrderProps> = ({ onNavigate }) => {
                           <td className="py-2.5 px-3">
                             <span className="px-2 py-0.5 bg-slate-100 text-slate-800 rounded font-semibold text-[10px]">{p.unit}</span>
                           </td>
-                          <td className="py-2.5 px-3 text-slate-700">{p.brand_name}</td>
+                          <td className="py-2.5 px-3 text-slate-700" onClick={(e) => e.stopPropagation()}>
+                            <SearchableBrandSelect
+                              compact
+                              disabled={added}
+                              value={brandOverrides[p.id] ?? p.brand_name ?? ''}
+                              options={brandOptions}
+                              onChange={(brand) => setBrandOverrides(prev => ({ ...prev, [p.id]: brand }))}
+                            />
+                          </td>
                           <td className="py-2.5 px-3 text-slate-600">{p.category_name}</td>
 
                         </tr>

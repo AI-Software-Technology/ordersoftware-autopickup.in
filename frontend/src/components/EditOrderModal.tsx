@@ -5,7 +5,8 @@ import {
   Calendar, MapPin, Phone, User, FileText, ChevronDown
 } from 'lucide-react';
 import { useAuth } from '../store/authStore.js';
-import { Company, Vendor, Product, Order, OrderItem } from '../types.js';
+import { Company, Vendor, Product, Order, OrderItem, Brand } from '../types.js';
+import { SearchableBrandSelect } from './SearchableBrandSelect.js';
 import { apiFetch } from '../lib/api.js';
 import { getToken } from '../lib/session.js';
 
@@ -22,6 +23,7 @@ export interface EditProductRow {
   sku: string;
 
   unit: string;
+  brand_name?: string;
   item_colour?: string;
   quantity: number;
   rate: number;
@@ -48,6 +50,7 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
   const [companies, setCompanies] = useState<Company[]>([]);
   const [vendors, setVendors] = useState<Vendor[]>([]);
   const [allProducts, setAllProducts] = useState<Product[]>([]);
+  const [brands, setBrands] = useState<Brand[]>([]);
 
   // Original Order Data
   const [originalOrder, setOriginalOrder] = useState<Order | null>(null);
@@ -88,11 +91,12 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
       setSuccess(null);
       try {
         const token = getToken();
-        const [orderRes, compRes, vendRes, prodRes] = await Promise.all([
+        const [orderRes, compRes, vendRes, prodRes, brandRes] = await Promise.all([
           apiFetch(`/api/orders/${orderId}`, { headers: { Authorization: `Bearer ${token}` } }),
           apiFetch('/api/companies', { headers: { Authorization: `Bearer ${token}` } }),
           apiFetch('/api/vendors', { headers: { Authorization: `Bearer ${token}` } }),
-          apiFetch('/api/products', { headers: { Authorization: `Bearer ${token}` } })
+          apiFetch('/api/products', { headers: { Authorization: `Bearer ${token}` } }),
+          apiFetch('/api/brands', { headers: { Authorization: `Bearer ${token}` } })
         ]);
 
         if (!orderRes.ok) {
@@ -114,6 +118,10 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
         if (prodRes.ok) {
           const prodJson = await prodRes.json();
           if (isMounted) setAllProducts(prodJson.products || []);
+        }
+        if (brandRes.ok) {
+          const brandJson = await brandRes.json();
+          if (isMounted) setBrands(brandJson.brands || []);
         }
 
         if (isMounted) {
@@ -156,6 +164,7 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
             product_name: it.product_name,
             sku: it.sku,
             unit: it.unit,
+            brand_name: it.brand_name || '',
             item_colour: it.item_colour || '',
             quantity: it.quantity,
             rate: it.rate,
@@ -236,6 +245,22 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
     });
   };
 
+  const handleUpdateRowBrand = (index: number, brand: string) => {
+    setProductRows(prev => {
+      const next = [...prev];
+      next[index].brand_name = brand;
+      return next;
+    });
+  };
+
+  const brandOptions = Array.from(
+    new Set(
+      [...brands.map(b => b.name), ...allProducts.map(p => p.brand_name || '')]
+        .map(b => b.trim())
+        .filter(Boolean)
+    )
+  ).sort((a, b) => a.localeCompare(b));
+
   const handleRemoveRow = (index: number) => {
     setProductRows(prev => prev.filter((_, i) => i !== index));
   };
@@ -254,6 +279,7 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
           product_name: prod.name,
           sku: prod.sku,
           unit: prod.unit,
+          brand_name: prod.brand_name || '',
           item_colour: prod.item_colour || '',
           quantity: 1,
           rate: defaultRate,
@@ -348,6 +374,7 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
           unit: r.unit,
           quantity: r.quantity,
           rate: r.rate,
+          brand_name: r.brand_name || null,
           item_colour: r.item_colour,
           notes: r.notes
         }))
@@ -666,9 +693,18 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
                               <td className="py-2.5 px-3 text-slate-400 font-mono text-[11px]">{idx + 1}</td>
                               <td className="py-2.5 px-3">
                                 <p className="font-bold text-slate-900">{row.product_name}</p>
-                                <span className="font-mono text-[10px] text-slate-500">
-                                  {row.sku} • {row.unit}
-                                </span>
+                                <div className="flex flex-wrap items-center gap-2 mt-1">
+                                  <span className="font-mono text-[10px] text-slate-500">
+                                    {row.sku} • {row.unit}
+                                  </span>
+                                  <SearchableBrandSelect
+                                    compact
+                                    disabled={isDeliveredBlocked}
+                                    value={row.brand_name || ''}
+                                    options={brandOptions}
+                                    onChange={(brand) => handleUpdateRowBrand(idx, brand)}
+                                  />
+                                </div>
                               </td>
                               <td className="py-2.5 px-3">
                                 <input
