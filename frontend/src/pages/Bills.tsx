@@ -16,6 +16,9 @@ interface BillsProps {
   onNavigate: (page: string) => void;
 }
 
+
+
+
 export const Bills: React.FC<BillsProps> = ({ onNavigate }) => {
   const { user, hasPermission } = useAuth();
   const isSuperAdmin = user?.role_slug === 'super_admin';
