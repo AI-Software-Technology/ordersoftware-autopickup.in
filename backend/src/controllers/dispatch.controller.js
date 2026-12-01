@@ -92,7 +92,7 @@ exports.listOrders = async (req, res) => {
         return {
           id: i.id, product_id: i.product_id, product_name: i.product_name, sku: i.sku, unit: i.unit, quantity: i.quantity,
           produced_quantity: i.produced_quantity, dispatched_quantity: i.dispatched_quantity, delivered_quantity: i.delivered_quantity,
-          product_image: p?.image_url ?? null, brand_name: p?.brand_name ?? null,
+          product_image: p?.image_url ?? null, brand_name: (i.brand_name && String(i.brand_name).trim()) || p?.brand_name || null,
         };
       }),
     };

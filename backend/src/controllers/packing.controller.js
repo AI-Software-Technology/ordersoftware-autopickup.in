@@ -150,7 +150,7 @@ exports.listOrders = async (req, res) => {
           delivered_quantity: i.delivered_quantity || 0, rate: i.rate,
           item_availability: i.item_availability ?? 'AVAILABLE',
           product_image: p?.image_url ?? null, item_colour: p?.item_colour ?? null,
-          brand_name: p?.brand_name ?? null, category_name: p?.category_name ?? null,
+          brand_name: (i.brand_name && String(i.brand_name).trim()) || p?.brand_name || null, category_name: p?.category_name ?? null,
         };
       }),
     };

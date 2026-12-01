@@ -13,6 +13,7 @@ module.exports = defineModel('OrderItem', 'order_items', {
   rate: reqNum(),
   line_amount: reqNum(),
   notes: str(),
+  brand_name: str(''),
   item_colour: str(''),
   item_availability: str('AVAILABLE'),
 }, [{ order_id: 1 }, { product_id: 1 }]);

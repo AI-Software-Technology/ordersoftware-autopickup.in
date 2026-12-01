@@ -165,6 +165,7 @@ exports.list = async (req, res) => {
       ...summarizeItems(items),
       items: items.map((i) => ({
         id: i.id, product_id: i.product_id, product_name: i.product_name, sku: i.sku, quantity: i.quantity, unit: i.unit,
+        brand_name: (i.brand_name && String(i.brand_name).trim()) || null,
         product_image: products.get(i.product_id)?.image_url ?? DEFAULT_PRODUCT_IMAGE(120),
       })),
     };
@@ -324,7 +325,13 @@ exports.getOne = async (req, res) => {
     .filter((i) => products.has(i.product_id))
     .map((i) => {
       const p = products.get(i.product_id);
-      return { ...i, product_image: p.image_url, item_colour: (i.item_colour && i.item_colour !== 'Golden Yellow') ? i.item_colour : (p.item_colour || ''), brand_name: p.brand_name, category_name: p.category_name };
+      return {
+        ...i,
+        product_image: p.image_url,
+        item_colour: (i.item_colour && i.item_colour !== 'Golden Yellow') ? i.item_colour : (p.item_colour || ''),
+        brand_name: (i.brand_name && String(i.brand_name).trim()) || p.brand_name,
+        category_name: p.category_name,
+      };
     });
 
   res.json({
@@ -439,6 +446,7 @@ exports.create = async (req, res) => {
       rate: Number(it.rate),
       line_amount: Number(it.quantity) * Number(it.rate),
       notes: it.notes || null,
+      brand_name: (it.brand_name && String(it.brand_name).trim()) || '',
       item_colour: (it.item_colour && String(it.item_colour).trim()) || prod.item_colour || '',
       item_availability: 'AVAILABLE',
     });
@@ -586,6 +594,7 @@ exports.update = async (req, res) => {
       rate: Number(it.rate),
       line_amount: round2(Number(it.quantity) * Number(it.rate)),
       notes: it.notes || null,
+      brand_name: (it.brand_name && String(it.brand_name).trim()) || '',
       item_colour: it.item_colour || prod?.item_colour || '',
       item_availability: 'AVAILABLE',
     });
